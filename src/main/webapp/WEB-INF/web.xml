@@ -1,0 +1,375 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://jakarta.ee/xml/ns/jakartaee" xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee https://jakarta.ee/xml/ns/jakartaee/web-app_5_0.xsd" id="WebApp_ID" version="5.0">
+ 
+
+    <!-- Login -->
+    <servlet>
+        <servlet-name>LoginServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.LoginServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LoginServlet</servlet-name>
+        <url-pattern>/LoginServlet</url-pattern>
+    </servlet-mapping>
+
+    <!-- Logout -->
+    <servlet>
+        <servlet-name>LogoutServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.LogoutServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LogoutServlet</servlet-name>
+        <url-pattern>/LogoutServlet</url-pattern>
+    </servlet-mapping>
+
+    <!-- Admin Register -->
+    <servlet>
+        <servlet-name>AdminRegisterServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.AdminRegisterServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AdminRegisterServlet</servlet-name>
+        <url-pattern>/adminRegister</url-pattern>
+    </servlet-mapping>
+
+    <!-- Add User -->
+    <servlet>
+        <servlet-name>AdduserServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.AdduserServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AdduserServlet</servlet-name>
+        <url-pattern>/addUser</url-pattern>
+    </servlet-mapping>
+
+    <!-- Edit User -->
+   <servlet>
+    <servlet-name>EditUserServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.EditUserServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>EditUserServlet</servlet-name>
+    <url-pattern>/EditUserServlet</url-pattern>
+</servlet-mapping>
+
+
+    <!-- Delete User -->
+    <servlet>
+        <servlet-name>DeleteUserServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.DeleteUserServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>DeleteUserServlet</servlet-name>
+        <url-pattern>/DeleteUserServlet</url-pattern>
+    </servlet-mapping>
+<servlet>
+    <servlet-name>AdminNotificationServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.AdminNotificationServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>AdminNotificationServlet</servlet-name>
+    <url-pattern>/AdminNotificationServlet</url-pattern>
+</servlet-mapping>
+    <servlet>
+    <servlet-name>DeliveryNotifServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.DeliveryNotifServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>DeliveryNotifServlet</servlet-name>
+    <url-pattern>/deliveryNotif</url-pattern>
+</servlet-mapping>
+
+    <!-- Edit Customer -->
+    <servlet>
+        <servlet-name>EditCustomerServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.EditCustomerServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>EditCustomerServlet</servlet-name>
+        <url-pattern>/EditCustomerServlet</url-pattern>
+    </servlet-mapping>
+
+    <!-- Delete Customer -->
+    <servlet>
+        <servlet-name>DeleteCustomerServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.DeleteCustomerServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>DeleteCustomerServlet</servlet-name>
+        <url-pattern>/DeleteCustomerServlet</url-pattern>
+    </servlet-mapping>
+
+<servlet>
+  <servlet-name>UpdateProfileServlet</servlet-name>
+  <servlet-class>com.sibs.servlet.UpdateProfileServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+  <servlet-name>UpdateProfileServlet</servlet-name>
+  <url-pattern>/UpdateProfileServlet</url-pattern>
+</servlet-mapping>
+<servlet>
+    <servlet-name>AddressServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.AddressServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>AddressServlet</servlet-name>
+    <url-pattern>/address</url-pattern>
+</servlet-mapping>
+<!-- PRODUCT SERVLET -->
+    <servlet>
+        <servlet-name>ProductServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.ProductServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+    <servlet-name>ProductServlet</servlet-name>
+    <url-pattern>/ProductServlet</url-pattern> </servlet-mapping>
+<!-- Billing Servlet -->
+  <servlet>
+    <servlet-name>BillingServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.BillingServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>BillingServlet</servlet-name>
+    <url-pattern>/billing</url-pattern>
+  </servlet-mapping>
+
+     <servlet>
+    <servlet-name>CartServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.CartServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>CartServlet</servlet-name>
+    <url-pattern>/CartServlet</url-pattern>
+</servlet-mapping>
+<servlet>
+    <servlet-name>BuyNowServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.BuyNowServlet</servlet-class>
+</servlet>
+
+<servlet-mapping>
+    <servlet-name>BuyNowServlet</servlet-name>
+    <url-pattern>/BuyNowServlet</url-pattern>
+</servlet-mapping>
+<!-- ── NEW: Razorpay payment ───────────────────────────────────── -->
+    <servlet>
+        <servlet-name>RazorpayServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.RazorpayServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>RazorpayServlet</servlet-name>
+        <url-pattern>/razorpay</url-pattern>
+    </servlet-mapping>
+ 
+    <!-- ── NEW: Order management (admin + staff status updates) ────── -->
+    <servlet>
+        <servlet-name>OrderServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.OrderServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>OrderServlet</servlet-name>
+        <url-pattern>/orderManagement</url-pattern>
+    </servlet-mapping>
+
+<servlet>
+    <servlet-name>OrderRequestServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.OrderRequestServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>OrderRequestServlet</servlet-name>
+    <url-pattern>/orderRequest</url-pattern>
+</servlet-mapping>
+ <servlet>
+        <servlet-name>WalletServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.WalletServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>WalletServlet</servlet-name>
+        <url-pattern>/wallet</url-pattern>
+    </servlet-mapping>
+  <servlet>
+        <servlet-name>ApproveDeliveryStaffServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.ApproveDeliveryStaffServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ApproveDeliveryStaffServlet</servlet-name>
+        <url-pattern>/ApproveDeliveryStaffServlet</url-pattern>
+    </servlet-mapping>
+     <servlet>
+    <servlet-name>UpdateDeliveryProfileServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.UpdateDeliveryProfileServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>UpdateDeliveryProfileServlet</servlet-name>
+    <url-pattern>/UpdateDeliveryProfileServlet</url-pattern>
+</servlet-mapping>
+  <servlet>
+    <servlet-name>KycImageServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.KycImageServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>KycImageServlet</servlet-name>
+    <url-pattern>/kycImage</url-pattern>
+</servlet-mapping>
+<servlet>
+    <servlet-name>DeliveryStaffRegisterServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.DeliveryStaffRegisterServlet</servlet-class>
+    <multipart-config>
+        <max-file-size>5242880</max-file-size>
+        <max-request-size>10485760</max-request-size>
+        <file-size-threshold>0</file-size-threshold>
+    </multipart-config>
+</servlet>
+<servlet-mapping>
+    <servlet-name>DeliveryStaffRegisterServlet</servlet-name>
+    <url-pattern>/DeliveryStaffRegisterServlet</url-pattern>
+</servlet-mapping>
+<servlet>
+  <servlet-name>DeliveryAttendanceServlet</servlet-name>
+  <servlet-class>com.sibs.servlet.DeliveryAttendanceServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+  <servlet-name>DeliveryAttendanceServlet</servlet-name>
+  <url-pattern>/DeliveryAttendanceServlet</url-pattern>
+</servlet-mapping>
+<servlet>
+  <servlet-name>AttendanceServlet</servlet-name>
+  <servlet-class>com.sibs.servlet.AttendanceServlet</servlet-class>
+</servlet>
+ <servlet-mapping>
+    <servlet-name>AttendanceServlet</servlet-name>
+    <url-pattern>/AttendanceServlet</url-pattern>
+</servlet-mapping>
+<servlet>
+  <servlet-name>AdminStaffAttendanceServlet</servlet-name>
+  <servlet-class>com.sibs.servlet.AdminStaffAttendanceServlet</servlet-class>
+</servlet>
+ <servlet-mapping>
+    <servlet-name>AdminStaffAttendanceServlet</servlet-name>
+    <url-pattern>/AdminStaffAttendanceServlet</url-pattern>
+</servlet-mapping>
+<servlet>
+     <servlet-name>ShiftBookingServlet</servlet-name>
+     <servlet-class>com.sibs.servlet.ShiftBookingServlet</servlet-class>
+   </servlet>
+   <servlet-mapping>
+     <servlet-name>ShiftBookingServlet</servlet-name>
+     <url-pattern>/ShiftBookingServlet</url-pattern>
+   </servlet-mapping>
+     <servlet>
+    <servlet-name>DeliverySlotServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.DeliverySlotServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>DeliverySlotServlet</servlet-name>
+    <url-pattern>/delivery/slots</url-pattern>
+  </servlet-mapping>
+<!-- Admin delivery management (assign orders, manage staff) -->
+<servlet>
+    <servlet-name>AdminDeliveryServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.AdminDeliveryServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>AdminDeliveryServlet</servlet-name>
+    <url-pattern>/adminDelivery</url-pattern>
+</servlet-mapping>
+<servlet>
+  <servlet-name>OrderItemRequestServlet</servlet-name>
+  <servlet-class>com.sibs.servlet.OrderItemRequestServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+  <servlet-name>OrderItemRequestServlet</servlet-name>
+  <url-pattern>/orderItemRequest</url-pattern>
+</servlet-mapping>
+ <!-- ── NEW: Delivery charge calculator (AJAX) ──────────────────── -->
+    <servlet>
+        <servlet-name>GeocodingServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.GeocodingServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>GeocodingServlet</servlet-name>
+        <url-pattern>/deliveryCharge</url-pattern>
+    </servlet-mapping>
+ <servlet>
+    <servlet-name>ForgotPasswordServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.ForgotPasswordServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>ForgotPasswordServlet</servlet-name>
+    <url-pattern>/ForgotPasswordServlet</url-pattern>
+</servlet-mapping>
+
+<servlet>
+    <servlet-name>ResetPasswordServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.ResetPasswordServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>ResetPasswordServlet</servlet-name>
+    <url-pattern>/ResetPasswordServlet</url-pattern>
+</servlet-mapping>
+<servlet>
+  <servlet-name>HelpdeskActionServlet</servlet-name>
+  <servlet-class>com.sibs.servlet.HelpdeskActionServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+  <servlet-name>HelpdeskActionServlet</servlet-name>
+  <url-pattern>/helpdeskAction</url-pattern>
+</servlet-mapping>
+<servlet>
+    <servlet-name>LeaveServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.LeaveServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>LeaveServlet</servlet-name>
+    <url-pattern>/LeaveServlet</url-pattern>
+</servlet-mapping>
+  <servlet>
+    <servlet-name>EditProfileServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.EditProfileServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>EditProfileServlet</servlet-name>
+    <url-pattern>/editProfile</url-pattern>
+</servlet-mapping>
+
+<servlet>
+    <servlet-name>BillAlertServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.BillAlertServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>BillAlertServlet</servlet-name>
+    <url-pattern>/billAlert</url-pattern>
+</servlet-mapping>
+    <servlet>
+        <servlet-name>DeliveryStaffServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.DeliveryStaffServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>DeliveryStaffServlet</servlet-name>
+        <url-pattern>/delivery</url-pattern>
+    </servlet-mapping>
+  <servlet>
+        <servlet-name>GetPendingKycCountServlet</servlet-name>
+        <servlet-class>com.sibs.servlet.GetPendingKycCountServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>GetPendingKycCountServlet</servlet-name>
+        <url-pattern>/GetPendingKycCount</url-pattern>
+    </servlet-mapping>
+    <!-- SESSION TIMEOUT: 60 minutes -->
+    <session-config>
+        <session-timeout>60</session-timeout>
+    </session-config>
+    <!-- Default welcome page -->
+    <welcome-file-list>
+        <welcome-file>homepage.jsp</welcome-file>
+    </welcome-file-list>
+
+
+<servlet>
+    <servlet-name>CustomerRegisterServlet</servlet-name>
+    <servlet-class>com.sibs.servlet.CustomerRegisterServlet</servlet-class>
+</servlet>
+<servlet-mapping>
+    <servlet-name>CustomerRegisterServlet</servlet-name>
+    <url-pattern>/CustomerRegisterServlet</url-pattern>
+</servlet-mapping></web-app>
