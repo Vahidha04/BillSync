@@ -168,7 +168,23 @@ h1{font-size:1.5rem;font-weight:700;margin-bottom:4px;}
 <div class="wrap">
   <h1>📦 Item-Level Requests</h1>
   <p class="subtext">Review and process customer item cancel · refund · replacement requests</p>
-
+<!-- Search bar -->
+<div style="margin-bottom:18px;">
+  <div style="display:flex;align-items:center;gap:10px;background:var(--card);
+              border:1px solid var(--border);border-radius:var(--r);
+              padding:8px 14px;max-width:360px;">
+    <span style="font-size:1rem;">🔍</span>
+    <input type="text" id="orderSearchInput"
+           placeholder="Search by Order ID…"
+           oninput="searchByOrderId(this.value)"
+           style="border:none;outline:none;font-size:.88rem;
+                  font-family:inherit;color:var(--text);
+                  background:transparent;width:100%;">
+    <button onclick="document.getElementById('orderSearchInput').value='';searchByOrderId('')"
+            style="background:none;border:none;cursor:pointer;color:var(--gray);
+                   font-size:1.1rem;line-height:1;padding:0;">×</button>
+  </div>
+</div>
   <% if (successMsg != null) { %>
     <div class="alert alert-success">✅ <%= successMsg %></div>
   <% } %>
@@ -396,12 +412,14 @@ h1{font-size:1.5rem;font-weight:700;margin-bottom:4px;}
           // Load active delivery staff for the dropdown
           try (Connection dsConn = DBConnection.getConnection();
                PreparedStatement dsPs = dsConn.prepareStatement(
-                   "SELECT u.id, CONCAT(u.first_name,' ',u.last_name) AS full_name, " +
-                   "  (SELECT COUNT(*) FROM delivery_assignments da " +
-                   "   WHERE da.delivery_staff_id=u.id " +
-                   "   AND da.delivery_status NOT IN ('DELIVERED','CANCELLED')) AS active_count " +
-                   "FROM users u WHERE u.role='delivery_staff' AND u.status='active' " +
-                   "ORDER BY active_count ASC, full_name ASC");
+            		   "SELECT u.id, CONCAT(u.first_name,' ',u.last_name) AS full_name, " +
+                               "  (SELECT COUNT(*) FROM delivery_assignments da " +
+                               "   WHERE da.delivery_staff_id=u.id " +
+                               "   AND da.delivery_status NOT IN ('DELIVERED','CANCELLED')) AS active_count " +
+                               "FROM users u WHERE u.role='delivery_staff' " +
+                               "AND u.status IN ('ACTIVE','ONLINE') " +
+                               "AND u.is_online = 1 " +
+                               "ORDER BY active_count ASC, full_name ASC");
                ResultSet dsRs = dsPs.executeQuery()) {
             while (dsRs.next()) {
         %>
@@ -453,6 +471,19 @@ function filterTab(type, el) {
   });
 }
 
+
+function searchByOrderId(val) {
+	  var q = val.trim();
+	  document.querySelectorAll('.req-card').forEach(function(card) {
+	    if (!q) { card.style.display = ''; return; }
+	    var h3 = card.querySelector('.card-head h3');
+	    var billId = h3 && h3.textContent.match(/Order #(\d+)/);
+	    card.style.display = (billId && billId[1].includes(q)) ? '' : 'none';
+	  });
+	  if (q) {
+	    document.querySelectorAll('.tab').forEach(function(t) { t.classList.remove('active'); });
+	  }
+	}
 /* Modal */
 function openRejectModal(id) {
   document.getElementById('rejectReqId').value = id;

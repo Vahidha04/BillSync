@@ -103,24 +103,16 @@
     List<Object[]> deliveryStaff = new ArrayList<>();
     try (Connection conn = DBConnection.getConnection();
          PreparedStatement ps = conn.prepareStatement(
-             "SELECT ds.id, CONCAT(ds.first_name,' ',ds.last_name) AS full_name " +
-             "FROM delivery_staff ds WHERE ds.approval_status='APPROVED' " +
-             "AND ds.status NOT IN ('OFFLINE','BREAK') ORDER BY ds.first_name");
+             "SELECT id, CONCAT(first_name,' ',last_name) AS full_name " +
+             "FROM users " +
+             "WHERE role = 'delivery_staff' " +
+             "AND status IN ('ACTIVE','ONLINE') " +
+             "AND is_online = 1 " +
+             "ORDER BY first_name");
          ResultSet rs = ps.executeQuery()) {
         while (rs.next())
             deliveryStaff.add(new Object[]{ rs.getInt("id"), rs.getString("full_name") });
-    } catch (Exception e) {
-        /* fallback: try users table */
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(
-                 "SELECT id, CONCAT(first_name,' ',last_name) AS full_name " +
-                 "FROM users WHERE role='delivery_staff' AND status='active' ORDER BY first_name");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next())
-                deliveryStaff.add(new Object[]{ rs.getInt("id"), rs.getString("full_name") });
-        } catch (Exception ignored) {}
-    }
-
+    } catch (Exception e) { e.printStackTrace(); }
     BillDAO billDAO = new BillDAO();
     java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a");
 
@@ -297,7 +289,23 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);}
 </div>
 
 <div class="wrap">
-
+<!-- Search bar -->
+<div style="margin-bottom:18px;">
+  <div style="display:flex;align-items:center;gap:10px;background:var(--card);
+              border:1px solid var(--border);border-radius:var(--r);
+              padding:8px 14px;max-width:360px;">
+    <span style="font-size:1rem;">🔍</span>
+    <input type="text" id="orderSearchInput"
+           placeholder="Search by Order ID…"
+           oninput="searchByOrderId(this.value)"
+           style="border:none;outline:none;font-size:.88rem;
+                  font-family:'DM Sans',sans-serif;color:var(--text);
+                  background:transparent;width:100%;">
+    <button onclick="document.getElementById('orderSearchInput').value='';searchByOrderId('')"
+            style="background:none;border:none;cursor:pointer;color:var(--gray);
+                   font-size:1.1rem;line-height:1;padding:0;">×</button>
+  </div>
+</div>
   <% if (successMsg != null) { %>
     <div class="alert alert-success">✅ <%= successMsg %></div>
   <% } %>
@@ -1109,6 +1117,21 @@ function openRefundFromBtn(btn) {
   document.getElementById('refundModal').classList.add('open');
 }
 
+
+function searchByOrderId(val) {
+	  var q = val.trim();
+	  document.querySelectorAll('.req-card').forEach(function(card) {
+	    if (!q) { card.style.display = ''; return; }
+	    var billId = card.querySelector('.card-head h3') &&
+	                 card.querySelector('.card-head h3').textContent.match(/Order #(\d+)/);
+	    card.style.display = (billId && billId[1].includes(q)) ? '' : 'none';
+	  });
+	  // Reset all tabs to show "All" as active visually
+	  if (q) {
+	    document.querySelectorAll('.tabs .tab').forEach(function(t) { t.classList.remove('active'); });
+	  }
+	}
+	
 function processRefund() {
   var mode    = document.getElementById('staffRefundMode').value;
   var remarks = document.getElementById('staffRefundRemarks').value;

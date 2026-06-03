@@ -18,16 +18,11 @@ import java.sql.*;
  * HelpdeskActionServlet  —  Tomcat 10.1 (jakarta.servlet)
  * Mapped via web.xml:  /helpdeskAction
  *
- * Actions:
- *   createticket   — raise a new helpdesk ticket (customer or staff)
- *   cancel         — cancel an order
- *   refund         — refund to wallet
- *   noanswer       — cancel + auto-refund if paid
- *   reassign       — reassign delivery partner
- *   getstaff       — list online delivery staff
- *   notifycustomer — send manual notification to customer
- *   notifydelivery — send manual notification to delivery staff
- *   opencount      — count of open helpdesk tickets (badge)
+ * Check-in gate:
+ *   Staff members must have an open attendance_logs row for today
+ *   (punch_out IS NULL) before they can perform any helpdesk action.
+ *   'createticket' and 'opencount' are exempt (customers can create
+ *   tickets; opencount is a badge poll only).
  */
 public class HelpdeskActionServlet extends HttpServlet {
  
@@ -48,16 +43,33 @@ public class HelpdeskActionServlet extends HttpServlet {
  
         String action = nvl(req.getParameter("action"), "").trim().toLowerCase();
  
-        // createticket is allowed for customers too
+        // createticket — allowed for everyone (customers and staff alike)
         if ("createticket".equals(action)) {
             out.print(handleCreateTicket(req, session));
             return;
         }
  
-        // All other actions require staff / admin / viewer
+        // opencount — badge poll only, no action performed, no gate needed
+        if ("opencount".equals(action)) {
+            out.print(handleOpenCount(req));
+            return;
+        }
+ 
+        // All other actions require staff / admin / viewer role
         if (!role.equalsIgnoreCase("staff") && !role.equalsIgnoreCase("admin")
                 && !role.equalsIgnoreCase("viewer")) {
             out.print(json(false, "Insufficient privileges")); return;
+        }
+ 
+        // ── Check-in gate for staff ──────────────────────────────────────────
+        // Admins and viewers bypass this gate — only operational staff need it.
+        if (role.equalsIgnoreCase("staff")) {
+            int staffUserId = (Integer) session.getAttribute("userId");
+            if (!isStaffCheckedIn(staffUserId)) {
+                out.print("{\"success\":false,\"notCheckedIn\":true," +
+                          "\"message\":\"You must check in before performing helpdesk actions.\"}");
+                return;
+            }
         }
  
         switch (action) {
@@ -68,7 +80,6 @@ public class HelpdeskActionServlet extends HttpServlet {
             case "getstaff":       out.print(handleGetStaff(req));       break;
             case "notifycustomer": out.print(handleNotifyCustomer(req)); break;
             case "notifydelivery": out.print(handleNotifyDelivery(req)); break;
-            case "opencount":      out.print(handleOpenCount(req));      break;
             default:               out.print(json(false, "Unknown action: " + action));
         }
     }
@@ -86,36 +97,49 @@ public class HelpdeskActionServlet extends HttpServlet {
         }
     }
  
+    // ── Check-in gate helper ─────────────────────────────────────────────────
+    /**
+     * Returns true if the staff member has an open attendance_logs row today.
+     * Uses the same table as AttendanceServlet — no duplication.
+     * Fails open (returns false, blocking action) on any DB error so a
+     * mis-configured environment doesn't silently bypass the gate.
+     */
+    private boolean isStaffCheckedIn(int userId) {
+        String sql =
+            "SELECT log_id FROM attendance_logs " +
+            "WHERE user_id = ? AND log_date = CURDATE() AND punch_out IS NULL " +
+            "LIMIT 1";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            return ps.executeQuery().next();
+        } catch (Exception e) {
+            System.err.println("[HelpdeskActionServlet] isStaffCheckedIn error: " + e.getMessage());
+            return false; // block on error
+        }
+    }
+ 
     /* ═══════════════════════════════════════════════
        0. CREATE HELPDESK TICKET
-          Works for both customers and staff/admin.
-          Parameters:
-            orderId    (optional) — linked order
-            reason     (required) — short category / subject
-            message    (optional) — longer description
     ═══════════════════════════════════════════════ */
     private String handleCreateTicket(HttpServletRequest req, HttpSession session) {
  
-        String reason    = nvl(req.getParameter("reason"),  "").trim();
-        String message   = nvl(req.getParameter("message"), "").trim();
+        String reason     = nvl(req.getParameter("reason"),  "").trim();
+        String message    = nvl(req.getParameter("message"), "").trim();
         String orderIdStr = req.getParameter("orderId");
  
         if (reason.isEmpty()) return json(false, "reason is required");
  
-        int userId = (Integer) session.getAttribute("userId");
-        String role = nvl((String) session.getAttribute("role"), "");
- 
-        // Determine whether this is a customer or staff ticket
+        int    userId     = (Integer) session.getAttribute("userId");
+        String role       = nvl((String) session.getAttribute("role"), "");
         boolean isCustomer = role.equalsIgnoreCase("customer");
  
         try (Connection conn = DBConnection.getConnection()) {
  
-            // ── resolve raiser name ──────────────────────────────────
             String raiserName;
             int    customerId = 0;
  
             if (isCustomer) {
-                // Customer: read name from customers table
                 raiserName = "Customer";
                 try (PreparedStatement ps = conn.prepareStatement(
                         "SELECT CONCAT(first_name,' ',COALESCE(last_name,'')) AS name, id " +
@@ -128,30 +152,25 @@ public class HelpdeskActionServlet extends HttpServlet {
                     }
                 }
             } else {
-                // Staff / admin: read name from users table
                 raiserName = StaffNotificationHelper.getStaffName(userId);
                 customerId = 0;
             }
  
-            // ── optional order validation ────────────────────────────
             Integer orderId = null;
             if (!isEmpty(orderIdStr)) {
                 try {
                     orderId = Integer.parseInt(orderIdStr.trim());
-                    // Verify the order exists
                     try (PreparedStatement ps = conn.prepareStatement(
                             "SELECT bill_id FROM bills WHERE bill_id = ?")) {
                         ps.setInt(1, orderId);
-                        if (!ps.executeQuery().next()) {
+                        if (!ps.executeQuery().next())
                             return json(false, "Order #" + orderId + " not found");
-                        }
                     }
                 } catch (NumberFormatException e) {
                     return json(false, "Invalid orderId");
                 }
             }
  
-            // ── insert ticket ────────────────────────────────────────
             int ticketId;
             String insertSql = isCustomer
                 ? "INSERT INTO helpdesk_tickets " +
@@ -164,18 +183,9 @@ public class HelpdeskActionServlet extends HttpServlet {
             try (PreparedStatement ps = conn.prepareStatement(
                     insertSql, Statement.RETURN_GENERATED_KEYS)) {
  
-                if (isCustomer) {
-                    ps.setInt(1, customerId);
-                } else {
-                    ps.setInt(1, userId);
-                }
- 
-                if (orderId != null) {
-                    ps.setInt(2, orderId);
-                } else {
-                    ps.setNull(2, Types.INTEGER);
-                }
- 
+                ps.setInt(1, isCustomer ? customerId : userId);
+                if (orderId != null) ps.setInt(2, orderId);
+                else                 ps.setNull(2, Types.INTEGER);
                 ps.setString(3, reason);
                 ps.setString(4, message.isEmpty() ? null : message);
                 ps.executeUpdate();
@@ -185,11 +195,9 @@ public class HelpdeskActionServlet extends HttpServlet {
                 ticketId = keys.getInt(1);
             }
  
-            // ── push admin notification ──────────────────────────────
             String source = isCustomer ? "CUSTOMER" : "STAFF";
             StaffNotificationHelper.pushHelpdeskTicketToAdmin(
-                ticketId, raiserName, reason, source
-            );
+                ticketId, raiserName, reason, source);
  
             return "{\"success\":true,\"message\":\"Ticket #" + ticketId +
                    " raised successfully\",\"ticketId\":" + ticketId + "}";
@@ -234,14 +242,11 @@ public class HelpdeskActionServlet extends HttpServlet {
                 "Order #" + billId + " has been cancelled. No delivery required.",
                 "ORDER_CANCELLED");
  
-            // Auto-approve related helpdesk ticket
-            try (PreparedStatement updateTicket = conn.prepareStatement(
+            try (PreparedStatement ps = conn.prepareStatement(
                     "UPDATE helpdesk_tickets SET status='APPROVED', " +
-                    "admin_reply='Order cancelled as requested by support.', " +
-                    "replied_at=NOW() " +
+                    "admin_reply='Order cancelled as requested by support.', replied_at=NOW() " +
                     "WHERE order_id=? AND status='OPEN'")) {
-                updateTicket.setInt(1, billId);
-                updateTicket.executeUpdate();
+                ps.setInt(1, billId); ps.executeUpdate();
             } catch (Exception ignored) {}
  
             return json(true, "Order #" + billId + " cancelled");
@@ -271,8 +276,7 @@ public class HelpdeskActionServlet extends HttpServlet {
             try (PreparedStatement ps = conn.prepareStatement(
                     "SELECT (subtotal - total_discount + total_tax + delivery_charge - wallet_amount_used) AS grand_total, " +
                     "delivery_charge, wallet_amount_used, customer_id, " +
-                    "payment_status, razorpay_payment_id " +
-                    "FROM bills WHERE bill_id=?")) {
+                    "payment_status, razorpay_payment_id FROM bills WHERE bill_id=?")) {
                 ps.setInt(1, billId);
                 ResultSet rs = ps.executeQuery();
                 if (!rs.next()) return json(false, "Bill #" + billId + " not found");
@@ -305,7 +309,6 @@ public class HelpdeskActionServlet extends HttpServlet {
                 refundAmt = maxRefund;
             }
  
-            // Duplicate check
             try (PreparedStatement dup = conn.prepareStatement(
                     "SELECT id FROM refunds WHERE order_id=? AND status!='FAILED'")) {
                 dup.setInt(1, billId);
@@ -313,80 +316,42 @@ public class HelpdeskActionServlet extends HttpServlet {
                     return json(false, "Refund already initiated for this order");
             }
  
-            // 1. Credit wallet
             try (PreparedStatement ps = conn.prepareStatement(
                     "UPDATE customers SET wallet_balance = wallet_balance + ? WHERE id = ?")) {
-                ps.setBigDecimal(1, refundAmt);
-                ps.setInt(2, customerId);
-                ps.executeUpdate();
+                ps.setBigDecimal(1, refundAmt); ps.setInt(2, customerId); ps.executeUpdate();
             }
- 
-            // 2. Log wallet transaction
             try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO wallet_transactions (customer_id, amount, type, remark, created_at) " +
-                    "VALUES (?, ?, 'CREDIT', ?, NOW())")) {
-                ps.setInt(1, customerId);
-                ps.setBigDecimal(2, refundAmt);
-                ps.setString(3, "Refund for Bill #" + billId);
-                ps.executeUpdate();
+                    "INSERT INTO wallet_transactions (customer_id, amount, type, remark, created_at) VALUES (?, ?, 'CREDIT', ?, NOW())")) {
+                ps.setInt(1, customerId); ps.setBigDecimal(2, refundAmt);
+                ps.setString(3, "Refund for Bill #" + billId); ps.executeUpdate();
             }
- 
-            // 3. Log in refunds table
             try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO refunds (order_id, customer_id, amount, status, initiated_at) " +
-                    "VALUES (?, ?, ?, 'COMPLETED', NOW())")) {
-                ps.setInt(1, billId);
-                ps.setInt(2, customerId);
-                ps.setBigDecimal(3, refundAmt);
-                ps.executeUpdate();
+                    "INSERT INTO refunds (order_id, customer_id, amount, status, initiated_at) VALUES (?, ?, ?, 'COMPLETED', NOW())")) {
+                ps.setInt(1, billId); ps.setInt(2, customerId); ps.setBigDecimal(3, refundAmt); ps.executeUpdate();
             }
- 
-            // 4. Log Razorpay refund record if online payment
             if (!razorPayId.isEmpty()) {
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT IGNORE INTO refund_records " +
-                        "(bill_id, razorpay_refund_id, amount, refund_mode, created_at) " +
-                        "VALUES (?, NULL, ?, 'wallet', NOW())")) {
-                    ps.setInt(1, billId);
-                    ps.setBigDecimal(2, refundAmt);
-                    ps.executeUpdate();
+                        "INSERT IGNORE INTO refund_records (bill_id, razorpay_refund_id, amount, refund_mode, created_at) VALUES (?, NULL, ?, 'wallet', NOW())")) {
+                    ps.setInt(1, billId); ps.setBigDecimal(2, refundAmt); ps.executeUpdate();
                 }
             }
- 
-            // 5. Update bill payment status
-            exec(conn,
-                "UPDATE bills SET payment_status='REFUNDED', updated_at=NOW() WHERE bill_id=?",
-                billId);
+            exec(conn, "UPDATE bills SET payment_status='REFUNDED', updated_at=NOW() WHERE bill_id=?", billId);
  
             String amtDisplay = String.format("₹%.2f", refundAmt);
- 
-            // 6. Notify customer
             notifyCustomerDirect(conn, customerId,
                 "Refund Credited — ₹" + String.format("%.2f", refundAmt),
-                "Your refund of " + amtDisplay + " for Bill #" + billId
-                + " has been credited to your wallet instantly.",
+                "Your refund of " + amtDisplay + " for Bill #" + billId + " has been credited to your wallet instantly.",
                 "REFUND");
- 
-            // 7. Notify delivery staff
             notifyDeliveryByBill(conn, billId,
                 "Refund Processed — Order #" + billId,
                 "Customer refund of " + amtDisplay + " credited to wallet for order #" + billId + ".",
                 "REFUND");
  
-            // 8. Auto-approve related helpdesk ticket
-            try (PreparedStatement updateTicket = conn.prepareStatement(
+            try (PreparedStatement ps = conn.prepareStatement(
                     "UPDATE helpdesk_tickets SET status='APPROVED', " +
-                    "admin_reply='Refund processed successfully.', " +
-                    "replied_at=NOW() " +
-                    "WHERE status='OPEN' AND (" +
-                    "  order_id=? " +
-                    "  OR (order_id IS NULL AND customer_id_fk=?) " +
-                    "  OR (order_id IS NULL AND customer_id=?) " +
-                    ")")) {
-                updateTicket.setInt(1, billId);
-                updateTicket.setInt(2, customerId);
-                updateTicket.setInt(3, customerId);
-                updateTicket.executeUpdate();
+                    "admin_reply='Refund processed successfully.', replied_at=NOW() " +
+                    "WHERE status='OPEN' AND (order_id=? OR (order_id IS NULL AND customer_id_fk=?) OR (order_id IS NULL AND customer_id=?))")) {
+                ps.setInt(1, billId); ps.setInt(2, customerId); ps.setInt(3, customerId); ps.executeUpdate();
             } catch (Exception ignored) {}
  
             return json(true, "Refund of " + amtDisplay + " credited to wallet successfully");
@@ -441,28 +406,21 @@ public class HelpdeskActionServlet extends HttpServlet {
                     boolean dupExists = false;
                     try (PreparedStatement dup = conn.prepareStatement(
                             "SELECT id FROM refunds WHERE order_id=? AND status!='FAILED'")) {
-                        dup.setInt(1, billId);
-                        dupExists = dup.executeQuery().next();
+                        dup.setInt(1, billId); dupExists = dup.executeQuery().next();
                     }
                     if (!dupExists) {
                         try (PreparedStatement ps = conn.prepareStatement(
-                                "INSERT INTO refunds (order_id,customer_id,amount,status,initiated_at) " +
-                                "VALUES (?,?,?,'INITIATED',NOW())")) {
+                                "INSERT INTO refunds (order_id,customer_id,amount,status,initiated_at) VALUES (?,?,?,'INITIATED',NOW())")) {
                             ps.setInt(1, billId); ps.setInt(2, customerId);
                             ps.setBigDecimal(3, refundAmt); ps.executeUpdate();
                         }
                         if (!razorPayId.isEmpty()) {
                             try (PreparedStatement ps = conn.prepareStatement(
-                                    "INSERT IGNORE INTO refund_records " +
-                                    "(bill_id,razorpay_refund_id,amount,refund_mode,created_at) " +
-                                    "VALUES (?,NULL,?,'online',NOW())")) {
-                                ps.setInt(1, billId); ps.setBigDecimal(2, refundAmt);
-                                ps.executeUpdate();
+                                    "INSERT IGNORE INTO refund_records (bill_id,razorpay_refund_id,amount,refund_mode,created_at) VALUES (?,NULL,?,'online',NOW())")) {
+                                ps.setInt(1, billId); ps.setBigDecimal(2, refundAmt); ps.executeUpdate();
                             }
                         }
-                        exec(conn,
-                            "UPDATE bills SET payment_status='REFUND_INITIATED',updated_at=NOW() WHERE bill_id=?",
-                            billId);
+                        exec(conn, "UPDATE bills SET payment_status='REFUND_INITIATED',updated_at=NOW() WHERE bill_id=?", billId);
                         refunded = true;
                         resultMsg += String.format(" + refund of ₹%.2f initiated", refundAmt);
                     }
@@ -474,22 +432,17 @@ public class HelpdeskActionServlet extends HttpServlet {
                 custMsg += String.format(
                     " A refund of ₹%.2f has been initiated (delivery charge non-refundable).", refundAmt);
             }
-            notifyCustomerDirect(conn, customerId,
-                "Order Cancelled — Not Reachable", custMsg, "ORDER_CANCELLED");
- 
+            notifyCustomerDirect(conn, customerId, "Order Cancelled — Not Reachable", custMsg, "ORDER_CANCELLED");
             removeDeliveryAssignment(conn, billId,
                 "Order Cancelled — Customer Unreachable",
                 "Order #" + billId + " cancelled. Customer was not reachable. No delivery required.",
                 "ORDER_CANCELLED");
  
-            // Auto-approve related helpdesk ticket
-            try (PreparedStatement updateTicket = conn.prepareStatement(
+            try (PreparedStatement ps = conn.prepareStatement(
                     "UPDATE helpdesk_tickets SET status='APPROVED', " +
-                    "admin_reply='Order cancelled — customer was unreachable.', " +
-                    "replied_at=NOW() " +
+                    "admin_reply='Order cancelled — customer was unreachable.', replied_at=NOW() " +
                     "WHERE order_id=? AND status='OPEN'")) {
-                updateTicket.setInt(1, billId);
-                updateTicket.executeUpdate();
+                ps.setInt(1, billId); ps.executeUpdate();
             } catch (Exception ignored) {}
  
             return json(true, resultMsg);
@@ -553,19 +506,13 @@ public class HelpdeskActionServlet extends HttpServlet {
                 }
             }
  
-            // Delete old assignment, insert fresh for new staff
             try (PreparedStatement ps = conn.prepareStatement(
                     "DELETE FROM delivery_assignments WHERE order_id=?")) {
-                ps.setInt(1, billId);
-                ps.executeUpdate();
+                ps.setInt(1, billId); ps.executeUpdate();
             }
             try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO delivery_assignments " +
-                    "(order_id, delivery_staff_id, delivery_status, assigned_by) VALUES (?, ?, 'ASSIGNED', ?)")) {
-                ps.setInt(1, billId);
-                ps.setInt(2, newStaffId);
-                ps.setInt(3, assignedBy);
-                ps.executeUpdate();
+                    "INSERT INTO delivery_assignments (order_id, delivery_staff_id, delivery_status, assigned_by) VALUES (?, ?, 'ASSIGNED', ?)")) {
+                ps.setInt(1, billId); ps.setInt(2, newStaffId); ps.setInt(3, assignedBy); ps.executeUpdate();
             }
  
             if (oldStaffId > 0 && oldStaffId != newStaffId) {
@@ -574,25 +521,20 @@ public class HelpdeskActionServlet extends HttpServlet {
                     "Order #" + billId + " has been reassigned to another partner. No further action needed.",
                     "ORDER_REASSIGNED");
             }
- 
             insertDeliveryNotif(conn, newStaffId,
                 "New Order Assigned",
                 "Order #" + billId + " has been assigned to you. Please pick it up at the earliest.",
                 "NEW_ASSIGNMENT");
- 
             notifyCustomerByBill(conn, billId,
                 "Delivery Partner Updated",
                 "Your order #" + billId + " has a new delivery partner: " + newName + ". They will contact you shortly.",
                 "ORDER_UPDATE");
  
-            // Auto-approve related helpdesk ticket
-            try (PreparedStatement updateTicket = conn.prepareStatement(
+            try (PreparedStatement ps = conn.prepareStatement(
                     "UPDATE helpdesk_tickets SET status='APPROVED', " +
-                    "admin_reply='Order reassigned to a new delivery partner.', " +
-                    "replied_at=NOW() " +
+                    "admin_reply='Order reassigned to a new delivery partner.', replied_at=NOW() " +
                     "WHERE order_id=? AND status='OPEN'")) {
-                updateTicket.setInt(1, billId);
-                updateTicket.executeUpdate();
+                ps.setInt(1, billId); ps.executeUpdate();
             } catch (Exception ignored) {}
  
             return json(true, "Order #" + billId + " reassigned to " + newName);
@@ -623,11 +565,9 @@ public class HelpdeskActionServlet extends HttpServlet {
  
             String sql = excludeId > 0
                 ? "SELECT id, CONCAT(first_name,' ',COALESCE(last_name,'')) AS name, phone " +
-                  "FROM users WHERE status = 'ONLINE' " +
-                  "AND role='delivery_staff' AND id != ? ORDER BY first_name"
+                  "FROM users WHERE status = 'ONLINE' AND role='delivery_staff' AND id != ? ORDER BY first_name"
                 : "SELECT id, CONCAT(first_name,' ',COALESCE(last_name,'')) AS name, phone " +
-                  "FROM users WHERE status = 'ONLINE' " +
-                  "AND role='delivery_staff' ORDER BY first_name";
+                  "FROM users WHERE status = 'ONLINE' AND role='delivery_staff' ORDER BY first_name";
  
             StringBuilder sb = new StringBuilder("{\"success\":true,\"staff\":[");
             boolean first = true;
@@ -665,13 +605,9 @@ public class HelpdeskActionServlet extends HttpServlet {
  
         try (Connection conn = DBConnection.getConnection()) {
             int custId = Integer.parseInt(customerIdStr.trim());
-            String title = isEmpty(billIdStr)
-                ? "Message from Support"
-                : "Update on Order #" + billIdStr;
- 
+            String title = isEmpty(billIdStr) ? "Message from Support" : "Update on Order #" + billIdStr;
             insertCustomerNotif(conn, custId, title, message.trim(), "SUPPORT_MESSAGE");
             return json(true, "Notification sent to customer");
- 
         } catch (NumberFormatException e) {
             return json(false, "Invalid customerId");
         } catch (Exception e) {
@@ -692,13 +628,9 @@ public class HelpdeskActionServlet extends HttpServlet {
  
         try (Connection conn = DBConnection.getConnection()) {
             int staffId = Integer.parseInt(staffIdStr.trim());
-            String title = isEmpty(billIdStr)
-                ? "Message from Support"
-                : "Update on Order #" + billIdStr;
- 
+            String title = isEmpty(billIdStr) ? "Message from Support" : "Update on Order #" + billIdStr;
             insertDeliveryNotif(conn, staffId, title, message.trim(), "SUPPORT_MESSAGE");
             return json(true, "Notification sent to delivery staff");
- 
         } catch (NumberFormatException e) {
             return json(false, "Invalid staffId");
         } catch (Exception e) {
@@ -707,7 +639,7 @@ public class HelpdeskActionServlet extends HttpServlet {
     }
  
     /* ═══════════════════════════════════════════════
-       8. OPEN TICKET COUNT (for dashboard badge)
+       8. OPEN TICKET COUNT
     ═══════════════════════════════════════════════ */
     private String handleOpenCount(HttpServletRequest req) {
         HttpSession session = req.getSession(false);
@@ -733,17 +665,14 @@ public class HelpdeskActionServlet extends HttpServlet {
  
     private void exec(Connection conn, String sql, int param) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, param);
-            ps.executeUpdate();
+            ps.setInt(1, param); ps.executeUpdate();
         }
     }
  
-    private void notifyCustomerByBill(Connection conn, int billId,
-            String title, String msg, String type) {
+    private void notifyCustomerByBill(Connection conn, int billId, String title, String msg, String type) {
         try {
             int custId;
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT customer_id FROM bills WHERE bill_id=?")) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT customer_id FROM bills WHERE bill_id=?")) {
                 ps.setInt(1, billId);
                 ResultSet rs = ps.executeQuery();
                 if (!rs.next()) return;
@@ -753,14 +682,11 @@ public class HelpdeskActionServlet extends HttpServlet {
         } catch (Exception ignored) {}
     }
  
-    private void notifyCustomerDirect(Connection conn, int custId,
-            String title, String msg, String type) {
-        try { insertCustomerNotif(conn, custId, title, msg, type); }
-        catch (Exception ignored) {}
+    private void notifyCustomerDirect(Connection conn, int custId, String title, String msg, String type) {
+        try { insertCustomerNotif(conn, custId, title, msg, type); } catch (Exception ignored) {}
     }
  
-    private void removeDeliveryAssignment(Connection conn, int billId,
-            String title, String msg, String type) {
+    private void removeDeliveryAssignment(Connection conn, int billId, String title, String msg, String type) {
         try {
             int staffId;
             try (PreparedStatement ps = conn.prepareStatement(
@@ -771,16 +697,13 @@ public class HelpdeskActionServlet extends HttpServlet {
                 staffId = rs.getInt("delivery_staff_id");
             }
             insertDeliveryNotif(conn, staffId, title, msg, type);
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "DELETE FROM delivery_assignments WHERE order_id=?")) {
-                ps.setInt(1, billId);
-                ps.executeUpdate();
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM delivery_assignments WHERE order_id=?")) {
+                ps.setInt(1, billId); ps.executeUpdate();
             }
         } catch (Exception ignored) {}
     }
  
-    private void notifyDeliveryByBill(Connection conn, int billId,
-            String title, String msg, String type) {
+    private void notifyDeliveryByBill(Connection conn, int billId, String title, String msg, String type) {
         try {
             int staffId;
             try (PreparedStatement ps = conn.prepareStatement(
@@ -794,39 +717,23 @@ public class HelpdeskActionServlet extends HttpServlet {
         } catch (Exception ignored) {}
     }
  
-    /** Insert into customer_notifications */
-    private void insertCustomerNotif(Connection conn, int userId,
-            String title, String message, String type) throws SQLException {
+    private void insertCustomerNotif(Connection conn, int userId, String title, String message, String type)
+            throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO customer_notifications (user_id,title,message,type,is_read) VALUES (?,?,?,?,0)")) {
-            ps.setInt(1, userId);
-            ps.setString(2, title);
-            ps.setString(3, message);
-            ps.setString(4, type);
-            ps.executeUpdate();
+            ps.setInt(1, userId); ps.setString(2, title);
+            ps.setString(3, message); ps.setString(4, type); ps.executeUpdate();
         } catch (SQLException e) {
             if (!e.getMessage().toLowerCase().contains("doesn't exist")) throw e;
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO customer_notifications (user_id,title,message,type,is_read) VALUES (?,?,?,?,0)")) {
-                ps.setInt(1, userId); ps.setString(2, title);
-                ps.setString(3, message); ps.setString(4, type);
-                ps.executeUpdate();
-            } catch (SQLException e2) {
-                if (!e2.getMessage().toLowerCase().contains("doesn't exist")) throw e2;
-            }
         }
     }
  
-    /** Insert into delivery_notifications */
-    private void insertDeliveryNotif(Connection conn, int userId,
-            String title, String message, String type) throws SQLException {
+    private void insertDeliveryNotif(Connection conn, int userId, String title, String message, String type)
+            throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO delivery_notifications (user_id,title,message,type,is_read) VALUES (?,?,?,?,0)")) {
-            ps.setInt(1, userId);
-            ps.setString(2, title);
-            ps.setString(3, message);
-            ps.setString(4, type);
-            ps.executeUpdate();
+            ps.setInt(1, userId); ps.setString(2, title);
+            ps.setString(3, message); ps.setString(4, type); ps.executeUpdate();
         } catch (SQLException e) {
             if (!e.getMessage().toLowerCase().contains("doesn't exist")) throw e;
         }
@@ -838,12 +745,10 @@ public class HelpdeskActionServlet extends HttpServlet {
  
     private String escJ(String s) {
         if (s == null) return "";
-        return s.replace("\\","\\\\").replace("\"","\\\"")
-                .replace("\n","\\n").replace("\r","\\r").replace("\t","\\t");
+        return s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","\\n").replace("\r","\\r");
     }
  
     private boolean isEmpty(String s) { return s == null || s.trim().isEmpty(); }
     private String  nvl(String s, String def) { return (s == null || s.isEmpty()) ? def : s; }
     private BigDecimal nvlBD(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
 }
- 

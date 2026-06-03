@@ -1,9 +1,9 @@
 package com.sibs.servlet;
  
 import com.sibs.dao.BillDAO;
+import com.sibs.dao.DBConnection;
 import com.sibs.dao.OrderDAO;
 import com.sibs.model.Bill;
-import com.sibs.model.Order;
  
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
@@ -12,14 +12,17 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
  
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.List;
  
 /**
  * Handles order/bill management for admin and staff.
  * web.xml mapping: /orderManagement
  *
- * Uses BillDAO (your existing bills table) for listing.
- * Uses OrderDAO only for delivery tracking entries.
+ * Staff check-in gate: staff cannot mark orders PACKED (or any status) unless
+ * they have an open attendance_logs row for today (punch_out IS NULL).
  */
 public class OrderServlet extends HttpServlet {
  
@@ -30,7 +33,6 @@ public class OrderServlet extends HttpServlet {
         HttpSession session = req.getSession(false);
         if (session == null) { resp.sendRedirect("login.jsp"); return; }
  
-        // ── Role check — handle both "admin" and "ADMIN" ────────────
         String role = (String) session.getAttribute("role");
         if (role == null) { resp.sendRedirect("login.jsp"); return; }
         String roleUpper = role.toUpperCase();
@@ -51,9 +53,9 @@ public class OrderServlet extends HttpServlet {
                 int page = 1;
                 try { page = Integer.parseInt(req.getParameter("page")); } catch (Exception ignored) {}
  
-                List<Bill> bills = billDAO.getAllBillsPaged(orderFilter, paymentFilter);
+                List<Bill> bills   = billDAO.getAllBillsPaged(orderFilter, paymentFilter);
                 java.math.BigDecimal revenue = billDAO.getTodayRevenue();
-                int count = billDAO.getTodayCount();
+                int count          = billDAO.getTodayCount();
  
                 req.setAttribute("bills",         bills);
                 req.setAttribute("currentPage",   page);
@@ -63,7 +65,6 @@ public class OrderServlet extends HttpServlet {
                 req.setAttribute("todayCount",    count);
  
                 if (roleUpper.equals("ADMIN")) {
-                    // Also get pending requests for admin
                     try {
                         OrderDAO orderDAO = new OrderDAO();
                         req.setAttribute("pendingRequests", orderDAO.getPendingRequests());
@@ -74,23 +75,16 @@ public class OrderServlet extends HttpServlet {
                     req.getRequestDispatcher("staffOrders.jsp").forward(req, resp);
                 }
  
-            }  else if ("counts".equals(action)) {
+            } else if ("counts".equals(action)) {
                 resp.setContentType("application/json;charset=UTF-8");
                 resp.setHeader("Cache-Control", "no-cache");
-
                 try {
-                    int processCount  = 0;
-                    int assignCount   = 0;
-                    int requestCount  = 0;
-
-                    // Process Orders — PENDING or CONFIRMED
-                    processCount = new BillDAO().countByStatuses(
-                        new String[]{"PENDING", "CONFIRMED"}
-                    );
-
-                    // Assign Orders — PACKED with no active delivery assignment
-                    java.sql.Connection conn = com.sibs.dao.DBConnection.getConnection();
-                    try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    int processCount = new BillDAO().countByStatuses(
+                        new String[]{"PENDING", "CONFIRMED"});
+ 
+                    int assignCount = 0;
+                    Connection conn = DBConnection.getConnection();
+                    try (PreparedStatement ps = conn.prepareStatement(
                             "SELECT COUNT(*) FROM bills b " +
                             "WHERE b.order_status = 'PACKED' " +
                             "AND NOT EXISTS (" +
@@ -98,29 +92,26 @@ public class OrderServlet extends HttpServlet {
                             "  WHERE da.order_id = b.bill_id " +
                             "  AND da.delivery_status NOT IN ('CANCELLED','FAILED_ATTEMPT')" +
                             ")")) {
-                        java.sql.ResultSet rs = ps.executeQuery();
+                        ResultSet rs = ps.executeQuery();
                         if (rs.next()) assignCount = rs.getInt(1);
                     } finally { conn.close(); }
-
-                    // Customer Requests — PENDING in order_requests
-                    requestCount = new com.sibs.dao.OrderDAO().countPendingRequests();
-
+ 
+                    int requestCount = new OrderDAO().countPendingRequests();
+ 
                     resp.getWriter().print(
                         "{\"processOrders\":"    + processCount  +
                         ",\"assignOrders\":"     + assignCount   +
-                        ",\"customerRequests\":" + requestCount  + "}"
-                    );
+                        ",\"customerRequests\":" + requestCount  + "}");
                 } catch (Exception e) {
                     resp.getWriter().print(
-                        "{\"processOrders\":0,\"assignOrders\":0,\"customerRequests\":0}"
-                    );
+                        "{\"processOrders\":0,\"assignOrders\":0,\"customerRequests\":0}");
                 }
                 return;
-            }else if ("viewOrder".equals(action)) {
+ 
+            } else if ("viewOrder".equals(action)) {
                 int billId = Integer.parseInt(req.getParameter("orderId"));
                 Bill bill  = billDAO.getBillWithItems(billId);
                 req.setAttribute("bill", bill);
-                // Also try to get delivery tracking if it exists
                 try {
                     OrderDAO orderDAO = new OrderDAO();
                     req.setAttribute("history", orderDAO.getTrackingHistory(billId));
@@ -156,68 +147,108 @@ public class OrderServlet extends HttpServlet {
  
         if ("updateStatus".equals(action)) {
             try {
+                // ── Server-side check-in gate for staff ───────────────────────────
+                // Admins bypass the gate — only staff need to be physically present.
+                if (roleUpper.equals("STAFF")) {
+                    Object uidObj = session.getAttribute("userId");
+                    if (uidObj == null) {
+                        resp.sendRedirect("orderManagement?action=listOrders&msg=not_checked_in");
+                        return;
+                    }
+                    int staffUserId = (Integer) uidObj;
+                    if (!isStaffCheckedIn(staffUserId)) {
+                        // Not checked in — reject the action and bounce back with message
+                        resp.sendRedirect("orderManagement?action=listOrders&tab=process&msg=not_checked_in");
+                        return;
+                    }
+                }
+ 
                 int    billId    = Integer.parseInt(req.getParameter("orderId"));
                 String newStatus = req.getParameter("newStatus");
                 String remarks   = req.getParameter("remarks");
                 if (remarks == null || remarks.isEmpty()) remarks = "Status updated by " + role;
-
-                // Staff can only set PACKED or SHIPPED
+ 
+                // Staff can only set PACKED, SHIPPED, or OUT_FOR_DELIVERY
                 if (roleUpper.equals("STAFF") &&
                     !"PACKED".equals(newStatus) && !"SHIPPED".equals(newStatus) &&
                     !"OUT_FOR_DELIVERY".equals(newStatus)) {
                     resp.sendError(HttpServletResponse.SC_FORBIDDEN, "Staff cannot set this status.");
                     return;
                 }
-
+ 
                 BillDAO billDAO = new BillDAO();
                 billDAO.updateOrderStatus(billId, newStatus);
-
+ 
                 if ("CANCELLED".equals(newStatus)) billDAO.cancelBill(billId);
-
-                // Try to add tracking entry if orders table exists
+ 
+                // Try to add tracking entry
                 try {
                     int userId = 0;
                     Object uid = session.getAttribute("userId");
                     if (uid != null) userId = (int) uid;
                     new OrderDAO().updateOrderStatus(billId, newStatus, roleUpper, userId, remarks);
                 } catch (Exception ignored) {}
-
-                // ── Notify customer on status change ─────────────────────────────
+ 
+                // Notify customer
                 try {
                     String notifTitle = switch (newStatus.toUpperCase()) {
-                        case "CONFIRMED"         -> "Order #" + billId + " Confirmed ✅";
-                        case "PROCESSING"        -> "Order #" + billId + " is Being Processed 🔄";
-                        case "PACKED"            -> "Order #" + billId + " Packed & Ready 📦";
-                        case "OUT_FOR_DELIVERY",
-                             "SHIPPED"           -> "Order #" + billId + " is On the Way! 🛵";
-                        case "DELIVERED"         -> "Order #" + billId + " Delivered! 🏠";
-                        case "CANCELLED"         -> "Order #" + billId + " Cancelled ✖";
-                        default                  -> null;
+                        case "CONFIRMED"                  -> "Order #" + billId + " Confirmed ✅";
+                        case "PROCESSING"                 -> "Order #" + billId + " is Being Processed 🔄";
+                        case "PACKED"                     -> "Order #" + billId + " Packed & Ready 📦";
+                        case "OUT_FOR_DELIVERY", "SHIPPED" -> "Order #" + billId + " is On the Way! 🛵";
+                        case "DELIVERED"                  -> "Order #" + billId + " Delivered! 🏠";
+                        case "CANCELLED"                  -> "Order #" + billId + " Cancelled ✖";
+                        default                           -> null;
                     };
                     String notifMsg = switch (newStatus.toUpperCase()) {
-                        case "CONFIRMED"         -> "Great news! Your order #" + billId + " has been confirmed and will be prepared shortly.";
-                        case "PROCESSING"        -> "Your order #" + billId + " is currently being prepared by our team.";
-                        case "PACKED"            -> "Your order #" + billId + " is packed and ready for dispatch.";
-                        case "OUT_FOR_DELIVERY",
-                             "SHIPPED"           -> "Your order #" + billId + " is out for delivery. Expect it to arrive soon!";
-                        case "DELIVERED"         -> "Your order #" + billId + " has been delivered successfully. Enjoy your fresh produce! 🥦";
-                        case "CANCELLED"         -> "Your order #" + billId + " has been cancelled by our team.";
-                        default                  -> null;
+                        case "CONFIRMED"                   -> "Great news! Your order #" + billId + " has been confirmed and will be prepared shortly.";
+                        case "PROCESSING"                  -> "Your order #" + billId + " is currently being prepared by our team.";
+                        case "PACKED"                      -> "Your order #" + billId + " is packed and ready for dispatch.";
+                        case "OUT_FOR_DELIVERY", "SHIPPED" -> "Your order #" + billId + " is out for delivery. Expect it to arrive soon!";
+                        case "DELIVERED"                   -> "Your order #" + billId + " has been delivered successfully. Enjoy your fresh produce! 🥦";
+                        case "CANCELLED"                   -> "Your order #" + billId + " has been cancelled by our team.";
+                        default                            -> null;
                     };
                     if (notifTitle != null) {
                         com.sibs.dao.CustomerNotificationHelper.sendByBillIdStatic(
                             billId, notifTitle, notifMsg, newStatus);
                     }
-                } catch (Exception _ne) {
-                    System.err.println("[OrderServlet] Notification failed: " + _ne.getMessage());
+                } catch (Exception ne) {
+                    System.err.println("[OrderServlet] Notification failed: " + ne.getMessage());
                 }
-
+ 
                 resp.sendRedirect("orderManagement?action=listOrders&msg=updated");
+ 
             } catch (Exception e) {
                 resp.sendRedirect("orderManagement?action=listOrders&msg=error");
             }
-        }else {
+ 
+        } else {
             resp.sendRedirect("orderManagement?action=listOrders");
+        }
+    }
+ 
+    // ── Helper: check if staff has an open attendance log for today ────────────
+    /**
+     * Returns true if the given userId has a row in attendance_logs for today
+     * with punch_out IS NULL — meaning they are currently checked in.
+     *
+     * Uses your existing AttendanceServlet's table (attendance_logs).
+     */
+    private boolean isStaffCheckedIn(int userId) {
+        String sql =
+            "SELECT log_id FROM attendance_logs " +
+            "WHERE user_id = ? AND log_date = CURDATE() AND punch_out IS NULL " +
+            "LIMIT 1";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ResultSet rs = ps.executeQuery();
+            return rs.next();
+        } catch (Exception e) {
+            // If the table doesn't exist yet or DB error, fail open for safety
+            System.err.println("[OrderServlet] isStaffCheckedIn error: " + e.getMessage());
+            return false;
         }
     }
 }

@@ -10,6 +10,29 @@
     String staffName = (String) session.getAttribute("fullName");
     if (staffName == null) staffName = "Staff";
 
+    /* ── Check-in gate ── */
+    boolean staffCheckedIn = false;
+    String  checkinTimeStr = "";
+    Object uid = session.getAttribute("userId");
+    if (uid != null) {
+        int staffUserId = (Integer) uid;
+        try (Connection ac = DBConnection.getConnection();
+             PreparedStatement ap = ac.prepareStatement(
+                 "SELECT punch_in FROM attendance_logs " +
+                 "WHERE user_id = ? AND log_date = CURDATE() AND punch_out IS NULL " +
+                 "ORDER BY log_id DESC LIMIT 1")) {
+            ap.setInt(1, staffUserId);
+            ResultSet ars = ap.executeQuery();
+            if (ars.next()) {
+                staffCheckedIn = true;
+                if (ars.getTimestamp("punch_in") != null)
+                    checkinTimeStr = new java.text.SimpleDateFormat("hh:mm a")
+                                         .format(ars.getTimestamp("punch_in"));
+            }
+        } catch (Exception ignored) {}
+    }
+
+
     /* ── Handle admin reply POST ── */
     if ("POST".equalsIgnoreCase(request.getMethod())) {
         String ticketIdStr = request.getParameter("ticketId");
@@ -237,6 +260,40 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 .tab-badge.customer{background:#eff6ff;color:#1e40af}
 .tab-badge.open-alert{background:#fff8e0;color:#7a5c00}
 
+
+/* ── Check-in banner ── */
+.checkin-banner{
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+    padding:13px 18px;border-radius:10px;margin-bottom:18px;font-size:.88rem;font-weight:500;
+}
+.checkin-banner.not-in{background:#fff8e0;border:1.5px solid #e6c200;color:#7a5c00;}
+.checkin-banner.checked-in{background:#e6f5ec;border:1.5px solid #a8d5b8;color:#155a30;}
+.checkin-banner .banner-left{display:flex;align-items:center;gap:9px;}
+.checkin-banner .banner-icon{font-size:1.3rem;}
+.btn-checkin-redirect{
+    background:#0a7e74;color:#fff;padding:7px 16px;border-radius:7px;
+    font-size:.82rem;font-weight:600;cursor:pointer;border:none;
+    text-decoration:none;display:inline-block;
+}
+.btn-checkin-redirect:hover{background:#085c55;}
+
+/* ── Gate overlay ── */
+.gated-pane{position:relative;}
+.gate-overlay{
+    position:absolute;inset:0;background:rgba(244,246,245,0.85);
+    border-radius:12px;z-index:10;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+    backdrop-filter:blur(2px);padding:30px;text-align:center;
+}
+.gate-overlay .gate-icon{font-size:2.4rem;}
+.gate-overlay p{color:var(--text);font-size:.95rem;font-weight:500;max-width:320px;line-height:1.5;}
+.gate-overlay .btn-checkin-big{
+    background:#0a7e74;color:#fff;padding:10px 26px;border-radius:8px;
+    font-size:.9rem;font-weight:700;cursor:pointer;border:none;margin-top:4px;
+    text-decoration:none;display:inline-block;
+}
+.gate-overlay .btn-checkin-big:hover{background:#085c55;}
+
 /* ── Filter bar ── */
 .filter-bar{display:flex;gap:.6rem;margin-bottom:1.2rem;flex-wrap:wrap;align-items:center}
 .filter-btn{padding:.42rem 1rem;border:1.5px solid var(--border);border-radius:20px;
@@ -425,6 +482,25 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
   </div>
 
   <div class="content">
+
+  <!-- ── Check-in Banner ── -->
+  <div class="checkin-banner <%= staffCheckedIn ? "checked-in" : "not-in" %>">
+    <div class="banner-left">
+      <span class="banner-icon"><%= staffCheckedIn ? "✅" : "⚠️" %></span>
+      <span>
+        <% if (staffCheckedIn) { %>
+          Checked in for today<% if (!checkinTimeStr.isEmpty()) { %> at <strong><%= checkinTimeStr %></strong><% } %> — you can manage helpdesk tickets.
+        <% } else { %>
+          You are <strong>not checked in</strong> today. Check in to manage tickets and take actions.
+        <% } %>
+      </span>
+    </div>
+    <% if (!staffCheckedIn) { %>
+    <a class="btn-checkin-redirect" href="staffDashboard.jsp?tab=attendance">🕐 Check In Now</a>
+    <% } %>
+  </div>
+
+
     <div class="page-header">
       <h1>🎧 Help Desk Tickets</h1>
       <p>Review and resolve support requests from delivery staff and customers.</p>
@@ -522,6 +598,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
             <td><span class="status-badge <%= badgeClass %>"><%= statusIcon %> <%= status %></span></td>
             <td>
               <div class="action-group">
+               <% if (staffCheckedIn) { %>
                 <button class="btn-act btn-call-c" onclick="openCallModal('customer','<%= custName.replace("'","\\'") %>','<%= custPhone %>')">📞 Customer</button>
                 <button class="btn-act btn-call-d" onclick="openCallModal('delivery','<%= callDName.replace("'","\\'") %>','<%= callDPhone %>')">📞 Staff</button>
                 <button class="btn-act btn-notify-c" onclick="openNotify('customer','<%= custId!=null?custId:"" %>','<%= ordId!=null?ordId:"" %>','<%= custName.replace("'","\\'") %>')">👤 Notify Customer</button>
@@ -530,6 +607,14 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
                 <button class="btn-act btn-reassign" onclick="openReassign('<%= ordId!=null?ordId:"" %>','<%= assignedId!=null?assignedId:"" %>')">🔄 Reassign</button>
                 <button class="btn-act btn-cancel" onclick="openCancel('<%= ordId!=null?ordId:"" %>','<%= custName.replace("'","\\'") %>')">❌ Cancel</button>
                 <button class="btn-act btn-reply" onclick="openReply('<%= t.get("id") %>','<%= status %>','<%= t.get("admin_reply")!=null?t.get("admin_reply").replace("'","\\'").replace("\n"," "):"" %>')">✏️ Reply</button>
+                <% } else { %>
+    <a href="staffDashboard.jsp?tab=attendance"
+       style="display:inline-flex;align-items:center;gap:5px;padding:.36rem .75rem;
+              border-radius:8px;font-size:.75rem;font-weight:700;
+              background:#fff8e0;color:#7a5c00;border:1px solid #e6c200;text-decoration:none;">
+      🔒 Check In to Act
+    </a>
+  <% } %>
               </div>
             </td>
           </tr>
@@ -600,11 +685,20 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
             <td><span class="status-badge <%= badgeClass %>"><%= statusIcon %> <%= status %></span></td>
             <td>
               <div class="action-group">
+               <% if (staffCheckedIn) { %>
                 <button class="btn-act btn-call-c" onclick="openCallModal('customer','<%= displayName.replace("'","\\'") %>','<%= displayPhone %>')">📞 Call Customer</button>
                 <button class="btn-act btn-notify-c" onclick="openNotify('customer','<%= raiserIdFk %>','<%= ordId!=null?ordId:"" %>','<%= displayName.replace("'","\\'") %>')">👤 Notify Customer</button>
                 <button class="btn-act btn-refund" onclick="openRefund('<%= ordId!=null?ordId:"" %>','<%= t.get("total_amount")!=null?t.get("total_amount"):"0" %>','<%= t.get("delivery_charge")!=null?t.get("delivery_charge"):"0" %>','<%= billCustId %>','<%= displayName.replace("'","\\'") %>','<%= razorpayId %>')">💸 Refund</button>
                 <button class="btn-act btn-cancel" onclick="openCancel('<%= ordId!=null?ordId:"" %>','<%= displayName.replace("'","\\'") %>')">❌ Cancel</button>
                 <button class="btn-act btn-reply" onclick="openReply('<%= t.get("id") %>','<%= status %>','<%= t.get("admin_reply")!=null?t.get("admin_reply").replace("'","\\'").replace("\n"," "):"" %>')">✏️ Reply</button>
+               <% } else { %>
+                <a href="staffDashboard.jsp?tab=attendance"
+                   style="display:inline-flex;align-items:center;gap:5px;padding:.36rem .75rem;
+                          border-radius:8px;font-size:.75rem;font-weight:700;
+                          background:#fff8e0;color:#7a5c00;border:1px solid #e6c200;text-decoration:none;">
+                  🔒 Check In to Act
+                </a>
+               <% } %>
               </div>
             </td>
           </tr>

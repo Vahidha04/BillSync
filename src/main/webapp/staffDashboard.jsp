@@ -1262,17 +1262,27 @@ if (br) {
 //BOOT: run on page load
 //════════════════════════════════════════════════════════
 
-//Always update topbar status on load
+// Always update topbar status on load
 loadAttendanceStatus();
 loadMyLeaves();
 
-//If attendance pane is the active tab on load, populate everything
+// ── Read ?tab= from URL and activate it on page load ──────────────
+(function() {
+    var urlParams = new URLSearchParams(window.location.search);
+    var tabParam  = urlParams.get('tab');
+    if (tabParam) {
+        var navBtn = document.querySelector('.nav-a[onclick*="switchTab(\'' + tabParam + '\'"]');
+        switchTab(tabParam, navBtn || document.createElement('button'));
+    }
+})();
+
+// If attendance pane is the active tab on load, populate everything
 if (document.getElementById('pane-attendance') &&
- document.getElementById('pane-attendance').classList.contains('active')) {
-loadBreakLogs();
-loadAttendance();
-loadMyShift();
-loadUpcomingBookings();
+    document.getElementById('pane-attendance').classList.contains('active')) {
+    loadBreakLogs();
+    loadAttendance();
+    loadMyShift();
+    loadUpcomingBookings();
 }
 
 //Auto-refresh topbar status every 60 seconds
