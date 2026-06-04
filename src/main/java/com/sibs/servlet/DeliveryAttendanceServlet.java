@@ -325,7 +325,7 @@ public class DeliveryAttendanceServlet extends HttpServlet {
                             "JOIN delivery_slots ds ON ds.slot_id = ssb.slot_id " +
                             "WHERE ssb.staff_id = ? " +
                             "  AND ssb.booking_date = CURDATE() " +
-                            "  AND ssb.status IN ('BOOKED','ACTIVE') " +
+                            "  AND ssb.status IN ('BOOKED','ACTIVE','BLOCKED') " +
                             "  AND ds.end_time <= CURTIME() " +
                             "ORDER BY ds.end_time DESC LIMIT 1")) {
                         // ✅ FIX 3: Removed the ds.start_time <= TIME(punchedIn) check —

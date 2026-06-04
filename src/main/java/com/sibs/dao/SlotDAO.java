@@ -667,7 +667,7 @@ public List<Map<String, Object>> getTodaySlotSummary(int staffId) throws SQLExce
 	        "JOIN delivery_slots ds ON ds.slot_id = ssb.slot_id " +
 	        "SET ssb.status = 'COMPLETED' " +
 	        "WHERE ssb.staff_id = ? AND ssb.booking_date = CURDATE() " +
-	        "  AND ssb.status IN ('BOOKED','ACTIVE') " +
+	        "  AND ssb.status IN ('BOOKED','ACTIVE','BLOCKED') " +
 	        "  AND ds.end_time <= CURTIME()";
        try (Connection c = DBConnection.getConnection();
             PreparedStatement ps = c.prepareStatement(sql)) {
